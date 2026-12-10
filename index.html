@@ -50,8 +50,16 @@ button:disabled{opacity:.5;cursor:not-allowed}
 <label for="adm">Tu número de WhatsApp</label>
 <input id="adm" type="tel" placeholder="+56912345678">
 <small>Cada persona podrá avisarte por WhatsApp cuando haga su sorteo, sin revelar a quién le tocó.</small>
+<label for="pin">PIN de administración</label>
+<input id="pin" type="password" autocomplete="off" placeholder="Mínimo 4 caracteres">
+<small>Con este PIN puedes liberar un teléfono para que vuelva a sortear. No lo compartas.</small>
 <label for="msg">Mensaje para el grupo</label>
-<textarea id="msg">¡Hola equipo! 🎁 Ya está listo el amigo secreto {evento}. Abran este enlace, elijan su nombre y toquen Sortear: {enlace}</textarea>
+<textarea id="msg" style="min-height:220px">¡Equipo! 🎄❤️ Ya se acerca la Navidad en AVB y queremos celebrarla con nuestro tradicional Amigo Secreto. 🎁
+
+Así que los invito a hacer el sorteo para descubrir a quién les tocará regalar este año.
+
+Abran este enlace, elijan su nombre y toquen Sortear. Después, toquen el botón *Avisar que ya sorteé* para confirmar que ya participaron:
+{enlace}</textarea>
 <small>Usa {evento} y {enlace}; se reemplazan solos.</small>
 <label for="base">Enlace de esta página</label>
 <input id="base">
@@ -73,24 +81,28 @@ button:disabled{opacity:.5;cursor:not-allowed}
 <button id="draw" disabled>Sortear</button>
 <p class="lead" id="note" hidden>Guárdalo en secreto 🤫</p>
 <a class="btn wa" id="done" target="_blank" rel="noopener" hidden>Avisar que ya sorteé</a>
+<p><button class="ghost" id="admt" hidden style="margin-top:28px;font-size:.85rem;padding:8px 14px">Administrar</button></p>
+<div id="admb" hidden style="max-width:280px;margin:12px auto"><input id="pin2" type="password" autocomplete="off" placeholder="PIN de administración" aria-label="PIN de administración"><button class="full" id="rel">Liberar este teléfono</button><div class="err" id="perr" role="alert"></div></div>
 </section>
 
 </main><script>
 const K=[97,109,105,103,111],$=id=>document.getElementById(id);
 const enc=s=>[...new TextEncoder().encode(s)].map((x,i)=>(x^K[i%5]).toString(16).padStart(2,'0')).join('');
 const dec=h=>new TextDecoder().decode(new Uint8Array(h.match(/../g).map((x,i)=>parseInt(x,16)^K[i%5])));
+const hs=s=>{let h=5381;for(const c of s)h=((h*33)^c.charCodeAt(0))>>>0;return h.toString(36)};
 try{$('base').value=location.href.split('#')[0]}catch(e){}
 
 $('go').onclick=()=>{
-  const ev=$('ev').value.trim(),base=$('base').value.trim().split('#')[0],adm=$('adm').value.replace(/[^\d]/g,'');
+  const ev=$('ev').value.trim(),base=$('base').value.trim().split('#')[0],adm=$('adm').value.replace(/[^\d]/g,''),pin=$('pin').value.trim();
   const ppl=$('ppl').value.split('\n').map(l=>l.trim()).filter(Boolean);
   $('err').textContent='';$('out').hidden=true;
   if(ppl.length<3)return $('err').textContent='Agrega al menos 3 participantes.';
   if(new Set(ppl.map(n=>n.toLowerCase())).size!==ppl.length)return $('err').textContent='Hay nombres repetidos. Agrega un apellido o inicial para diferenciarlos.';
+  if(pin.length<4)return $('err').textContent='Define un PIN de al menos 4 caracteres.';
   if(adm.length<8)return $('err').textContent='Escribe tu número de WhatsApp con código de país, por ejemplo +56912345678.';
   if(!/^https?:\/\//.test(base))return $('err').textContent='Pega el enlace de esta página para poder crear la invitación.';
   let idx;do{idx=ppl.map((_,i)=>i);for(let i=idx.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[idx[i],idx[j]]=[idx[j],idx[i]]}}while(idx.some((v,i)=>v===i));
-  const link=base+'#g'+enc(JSON.stringify([ev,ppl,idx,Date.now(),adm]));
+  const link=base+'#g'+enc(JSON.stringify([ev,ppl,idx,Date.now(),adm,hs(pin)]));
   const text=$('msg').value.replaceAll('{evento}',ev).replaceAll('{enlace}',link);
   $('wa').href='https://wa.me/?text='+encodeURIComponent(text);
   $('copy').textContent='Copiar mensaje';
@@ -100,6 +112,8 @@ $('go').onclick=()=>{
 
 function show(d,key,name){
   const i=d[1].indexOf(name);
+  if(d[5]){$('admt').hidden=false;$('admt').onclick=()=>{$('admb').hidden=false;$('pin2').focus()};
+    $('rel').onclick=()=>{if(hs($('pin2').value.trim())!==d[5])return $('perr').textContent='PIN incorrecto.';try{localStorage.removeItem(key)}catch(e){}$('pin2').value='';$('perr').textContent='';route()}}
   $('me').hidden=true;$('ask').hidden=true;$('draw').hidden=true;
   $('gift').className='gift open';$('who').textContent=name+', le regalas a '+d[1][d[2][i]];$('note').hidden=false;
   if(d[4]){$('done').href='https://wa.me/'+d[4]+'?text='+encodeURIComponent('✅ '+name+' ya hizo su sorteo del amigo secreto'+(d[0]?' '+d[0]:''));$('done').hidden=false}
@@ -111,6 +125,8 @@ function route(){
   if(!d||!Array.isArray(d[1])){$('setup').hidden=false;$('reveal').hidden=true;return}
   $('setup').hidden=true;$('reveal').hidden=false;
   $('evt').textContent=d[0]?'Amigo secreto '+d[0]:'Amigo secreto';
+  ['admt','admb','done','note'].forEach(x=>$(x).hidden=true);
+  $('me').hidden=false;$('me').disabled=false;$('ask').hidden=false;$('draw').hidden=false;$('draw').disabled=true;$('gift').className='gift';$('who').textContent='';
   const key='as-'+h.slice(-24);let saved=null;
   try{saved=localStorage.getItem(key)}catch(e){}
   if(saved&&d[1].includes(saved))return show(d,key,saved);
