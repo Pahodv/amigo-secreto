@@ -112,7 +112,9 @@ $('go').onclick=()=>{
   if(pin.length<4)return $('err').textContent='Define un PIN de al menos 4 caracteres.';
   if(adm.length<8)return $('err').textContent='Escribe tu número de WhatsApp con código de país, por ejemplo +56912345678.';
   if(!/^https?:\/\//.test(base))return $('err').textContent='Pega el enlace de esta página para poder crear la invitación.';
-  const idx=makeDraw(ppl.length);
+  const previous=getPreviousDraw(ppl);
+  const idx=makeDraw(ppl.length,previous);
+  rememberDraw(ppl,idx);
   const link=base+'#g'+enc(JSON.stringify([ev,ppl,idx,Date.now(),adm,hs(pin)]));
   const text=$('msg').value.replaceAll('{evento}',ev).replaceAll('{enlace}',link);
   $('wa').href='https://wa.me/?text='+encodeURIComponent(text);
@@ -121,8 +123,31 @@ $('go').onclick=()=>{
   $('out').hidden=false;
 };
 
-// Genera una permutación aleatoria sin que nadie se asigne a sí mismo.
-function makeDraw(n){
+// Recupera el sorteo anterior de esta misma lista, aunque los nombres
+// se hayan escrito en otro orden. Se guarda solo en el navegador administrador.
+function drawStorageKey(ppl){
+  return 'as-last-draw-'+hs(ppl.map(n=>n.trim().toLowerCase()).sort().join('|'));
+}
+function getPreviousDraw(ppl){
+  try{
+    const saved=JSON.parse(localStorage.getItem(drawStorageKey(ppl))||'null');
+    if(!saved)return null;
+    const prev=ppl.map(n=>ppl.findIndex(x=>x.trim().toLowerCase()===saved[n.trim().toLowerCase()]));
+    if(prev.some(x=>x<0)||prev.some((v,i)=>v===i)||new Set(prev).size!==ppl.length)return null;
+    return prev;
+  }catch(e){return null;}
+}
+function rememberDraw(ppl,idx){
+  try{
+    const pairs={};
+    ppl.forEach((n,i)=>pairs[n.trim().toLowerCase()]=ppl[idx[i]].trim().toLowerCase());
+    localStorage.setItem(drawStorageKey(ppl),JSON.stringify(pairs));
+  }catch(e){}
+}
+
+// Genera una permutación aleatoria sin autorregalos y, si existe,
+// descarta la combinación completa inmediatamente anterior.
+function makeDraw(n,previous=null){
   const randomInt=max=>{
     const limit=Math.floor(0x100000000/max)*max;
     const a=new Uint32Array(1);
@@ -137,7 +162,7 @@ function makeDraw(n){
       const j=randomInt(i+1);
       [a[i],a[j]]=[a[j],a[i]];
     }
-  }while(a.some((v,i)=>v===i));
+  }while(a.some((v,i)=>v===i)||(previous&&a.every((v,i)=>v===previous[i])));
   return a;
 }
 
@@ -148,7 +173,8 @@ function show(d,key,name){
       if(hs($('pin2').value.trim())!==d[5])return $('perr').textContent='PIN incorrecto.';
       $('perr').textContent='';
       $('resetout').hidden=true;
-      const next=makeDraw(d[1].length);
+      const next=makeDraw(d[1].length,d[2]);
+      rememberDraw(d[1],next);
       const fresh=[d[0],d[1],next,Date.now(),d[4],d[5]];
       const base=location.href.split('#')[0];
       const link=base+'#g'+enc(JSON.stringify(fresh));
